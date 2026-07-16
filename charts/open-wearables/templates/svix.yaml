@@ -30,6 +30,9 @@ spec:
         - name: svix
           image: {{ .Values.svix.image.repository }}:{{ .Values.svix.image.tag }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # command overrides ENTRYPOINT explicitly: the svix image sets its
+          # binary via CMD, so args-only would try to exec "--run-migrations".
+          command: ["svix-server"]
           args: ["--run-migrations"]
           env:
             # Svix signs with the same key as the platform (compose derives
