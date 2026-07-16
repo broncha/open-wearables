@@ -1,0 +1,46 @@
+Open Wearables ({{ .Chart.AppVersion }}) deployed as release "{{ .Release.Name }}".
+
+Components:
+  api       {{ include "ow.fullname" . }}-api        (Deployment, :8000)
+  worker    {{ include "ow.fullname" . }}-worker
+  {{- if .Values.beat.enabled }}
+  beat      {{ include "ow.fullname" . }}-beat
+  {{- end }}
+  {{- if .Values.flower.enabled }}
+  flower    {{ include "ow.fullname" . }}-flower      (:{{ .Values.flower.service.port }})
+  {{- end }}
+  {{- if .Values.svix.enabled }}
+  svix      {{ include "ow.fullname" . }}-svix        (:8071)
+  {{- end }}
+  {{- if .Values.postgresql.enabled }}
+  postgres  {{ include "ow.fullname" . }}-postgres    (StatefulSet, {{ .Values.postgresql.storageSize }})
+  {{- end }}
+  {{- if .Values.redis.enabled }}
+  redis     {{ include "ow.fullname" . }}-redis       (StatefulSet, {{ .Values.redis.storageSize }})
+  {{- end }}
+  frontend  {{ include "ow.fullname" . }}-frontend    (:3000)
+
+The API pod runs DB migrations + seeds on startup (scripts/start/app.sh); first
+boot can take a few minutes. Watch it:
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "ow.fullname" . }}-api
+
+{{ if .Values.ingress.enabled -}}
+URLs:
+  Frontend: {{ include "ow.frontendPublicUrl" . }}
+  API:      {{ include "ow.apiPublicUrl" . }}
+(Point DNS / your hosts file at the Traefik ingress for
+ {{ .Values.ingress.frontend.host }} and {{ .Values.ingress.api.host }}.)
+{{- else -}}
+No ingress. Reach services with port-forward, e.g.:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ow.fullname" . }}-frontend 3000:3000
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ow.fullname" . }}-api 8000:8000
+{{- end }}
+
+{{ if .Values.secrets.create -}}
+{{- if not .Values.secrets.data.SECRET_KEY }}
+WARNING: secrets.data.SECRET_KEY is empty — set it (openssl rand -hex 32) and upgrade.
+{{- end }}
+{{- if not .Values.secrets.data.ADMIN_PASSWORD }}
+WARNING: secrets.data.ADMIN_PASSWORD is empty — set it to seed the admin account.
+{{- end }}
+{{- end }}

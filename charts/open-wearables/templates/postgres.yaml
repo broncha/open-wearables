@@ -1,0 +1,110 @@
+{{- if .Values.postgresql.enabled }}
+{{- if .Values.svix.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ow.fullname" . }}-postgres-init
+  labels:
+    {{- include "ow.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+data:
+  # Mirrors backend/scripts/init/create-svix-db.sql. Runs once on first cluster
+  # init (empty PVC), so svix-server never races DB creation.
+  create-svix-db.sql: |
+    SELECT 'CREATE DATABASE svix'
+    WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'svix')\gexec
+---
+{{- end }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "ow.fullname" . }}-postgres
+  labels:
+    {{- include "ow.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  serviceName: {{ include "ow.fullname" . }}-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "ow.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: postgres
+  template:
+    metadata:
+      labels:
+        {{- include "ow.labels" . | nindent 8 }}
+        app.kubernetes.io/component: postgres
+    spec:
+      {{- with .Values.postgresql.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: postgres
+          image: {{ .Values.postgresql.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.config.DB_NAME | default "open-wearables" | quote }}
+            - name: POSTGRES_USER
+              value: {{ .Values.config.DB_USER | default "open-wearables" | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ow.secretName" . }}
+                  key: DB_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ .Values.config.DB_USER | default "open-wearables" | quote }}, "-d", {{ .Values.config.DB_NAME | default "open-wearables" | quote }}]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            {{- if .Values.svix.enabled }}
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+            {{- end }}
+          resources:
+            {{- toYaml .Values.postgresql.resources | nindent 12 }}
+      {{- if .Values.svix.enabled }}
+      volumes:
+        - name: init
+          configMap:
+            name: {{ include "ow.fullname" . }}-postgres-init
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.postgresql.storageClass }}
+        storageClassName: {{ .Values.postgresql.storageClass }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.postgresql.storageSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ow.fullname" . }}-postgres
+  labels:
+    {{- include "ow.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "ow.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+{{- end }}

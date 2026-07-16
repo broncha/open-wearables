@@ -1,0 +1,83 @@
+{{- if .Values.svix.enabled }}
+{{- $dbUser := .Values.config.DB_USER | default "open-wearables" -}}
+{{- $dbPort := .Values.config.DB_PORT | default "5432" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ow.fullname" . }}-svix
+  labels:
+    {{- include "ow.labels" . | nindent 4 }}
+    app.kubernetes.io/component: svix
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "ow.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: svix
+  template:
+    metadata:
+      labels:
+        {{- include "ow.labels" . | nindent 8 }}
+        app.kubernetes.io/component: svix
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: svix
+          image: {{ .Values.svix.image.repository }}:{{ .Values.svix.image.tag }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["--run-migrations"]
+          env:
+            # Svix signs with the same key as the platform (compose derives
+            # SVIX_JWT_SECRET from SECRET_KEY).
+            - name: SVIX_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ow.secretName" . }}
+                  key: SECRET_KEY
+            - name: SVIX_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ow.secretName" . }}
+                  key: DB_PASSWORD
+            - name: SVIX_DB_DSN
+              value: "postgresql://{{ $dbUser }}:$(SVIX_DB_PASSWORD)@{{ include "ow.dbHost" . }}:{{ $dbPort }}/svix"
+            - name: SVIX_QUEUE_TYPE
+              value: "redis"
+            - name: SVIX_REDIS_DSN
+              value: "redis://{{ include "ow.redisHost" . }}:6379/1"
+            - name: SVIX_CACHE_TYPE
+              value: "redis"
+          ports:
+            - name: http
+              containerPort: 8071
+          livenessProbe:
+            exec:
+              command: ["svix-server", "healthcheck", "http://localhost:8071"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 20
+          resources:
+            {{- toYaml .Values.svix.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ow.fullname" . }}-svix
+  labels:
+    {{- include "ow.labels" . | nindent 4 }}
+    app.kubernetes.io/component: svix
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "ow.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: svix
+  ports:
+    - name: http
+      port: 8071
+      targetPort: http
+{{- end }}

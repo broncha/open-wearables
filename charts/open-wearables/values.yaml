@@ -1,0 +1,185 @@
+# Open Wearables Helm chart values.
+# Mirrors docker-compose.prod.yml. Set the REQUIRED items marked below before install.
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  registry: docker.io
+  pullPolicy: IfNotPresent
+  backend:
+    repository: themomentum/open-wearables-backend
+    tag: latest
+  frontend:
+    repository: themomentum/open-wearables-frontend
+    tag: latest
+imagePullSecrets: []
+
+# ---------------------------------------------------------------------------
+# Non-secret environment shared by all backend workloads (api/worker/beat/flower).
+# Rendered into a ConfigMap and mounted via envFrom.
+# DB_HOST, REDIS_HOST and SVIX_SERVER_URL are injected automatically from the
+# in-cluster service names unless you override them here (e.g. external DB).
+# ---------------------------------------------------------------------------
+config:
+  ENVIRONMENT: production
+  API_PORT: "8000"
+  DB_PORT: "5432"
+  DB_NAME: open-wearables
+  DB_USER: open-wearables
+  REDIS_PORT: "6379"
+  REDIS_DB: "0"
+  REDIS_SSL: "false"
+  CORS_ORIGINS: ""
+  OUTGOING_WEBHOOKS_ENABLED: "true"
+  ADMIN_EMAIL: admin@admin.com
+  # FRONTEND_URL / API_BASE_URL are set from ingress hosts by default; override here.
+  #
+  # ---- Provider OAuth: non-secret client IDs, scopes and tuning ----
+  # Client SECRETS / subscription keys / webhook secrets go in .secrets.data below.
+  # Uncomment the providers you enable. See backend/config/.env.example for meanings.
+  #
+  # GARMIN_CLIENT_ID: ""
+  # GARMIN_DEFAULT_SCOPE: ""
+  #
+  # POLAR_CLIENT_ID: ""
+  # POLAR_DEFAULT_SCOPE: ""
+  #
+  # SUUNTO_CLIENT_ID: ""
+  # SUUNTO_DEFAULT_SCOPE: ""
+  #
+  # WHOOP_CLIENT_ID: ""
+  # WHOOP_DEFAULT_SCOPE: ""
+  #
+  # OURA_CLIENT_ID: ""
+  # OURA_DEFAULT_SCOPE: ""
+  #
+  # STRAVA_CLIENT_ID: ""
+  # STRAVA_DEFAULT_SCOPE: ""
+  # STRAVA_EVENTS_PER_PAGE: ""
+  # STRAVA_WEBHOOK_SIGNATURE_TOLERANCE_SECONDS: ""
+  #
+  # FITBIT_CLIENT_ID: ""
+  # FITBIT_DEFAULT_SCOPE: ""
+  #
+  # ULTRAHUMAN_CLIENT_ID: ""
+  # ULTRAHUMAN_DEFAULT_SCOPE: ""
+
+# ---------------------------------------------------------------------------
+# Secret environment. Either render a Secret from .data (create: true) or point
+# at an existing Secret you manage out-of-band (existingSecret).
+# ---------------------------------------------------------------------------
+secrets:
+  create: true
+  existingSecret: ""
+  data:
+    SECRET_KEY: ""            # REQUIRED: signing key (also used as Svix JWT secret)
+    DB_PASSWORD: open-wearables
+    ADMIN_PASSWORD: ""        # REQUIRED: seed admin password
+    # RESEND_API_KEY: ""
+    # OPEN_WEARABLES_API_KEY: ""
+    # AWS_ACCESS_KEY_ID: ""
+    # AWS_SECRET_ACCESS_KEY: ""
+    #
+    # ---- Provider OAuth: client secrets, subscription keys, webhook secrets ----
+    # Non-secret client IDs / scopes go in .config above. Uncomment per provider.
+    #
+    # GARMIN_CLIENT_SECRET: ""
+    #
+    # POLAR_CLIENT_SECRET: ""
+    #
+    # SUUNTO_CLIENT_SECRET: ""
+    # SUUNTO_SUBSCRIPTION_KEY: ""
+    # SUUNTO_WEBHOOK_SECRET: ""
+    #
+    # WHOOP_CLIENT_SECRET: ""
+    #
+    # OURA_CLIENT_SECRET: ""
+    # OURA_WEBHOOK_VERIFICATION_TOKEN: ""
+    #
+    # STRAVA_CLIENT_SECRET: ""
+    # STRAVA_WEBHOOK_VERIFY_TOKEN: ""
+    #
+    # FITBIT_CLIENT_SECRET: ""
+    #
+    # ULTRAHUMAN_CLIENT_SECRET: ""
+
+backend:
+  # Keep at 1: app.sh runs DB migrations + seed scripts on startup. Scaling >1
+  # re-runs seeds per pod. For HA, ask for the migration-hook split.
+  replicas: 1
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  replicas: 1
+  resources: {}
+  # Celery liveness via broker round-trip (`celery inspect ping`). Disable if it
+  # proves flaky under load.
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 60
+    periodSeconds: 60
+    timeoutSeconds: 15
+    failureThreshold: 3
+
+beat:
+  enabled: true
+  resources: {}
+
+flower:
+  enabled: false
+  resources: {}
+  service:
+    port: 5555
+
+svix:
+  enabled: true
+  image:
+    repository: svix/svix-server
+    tag: v1
+  resources: {}
+
+frontend:
+  replicas: 1
+  resources: {}
+  # Public URL of the backend API the browser will call. If empty, derived from
+  # ingress.api.host (scheme follows ingress.tls.enabled).
+  apiUrl: ""
+
+# ---- Bundled data stores (disable to use external managed services) ----
+postgresql:
+  enabled: true
+  image: postgres:18
+  storageClass: ""           # "" = cluster default (k3s: local-path)
+  storageSize: 10Gi
+  resources: {}
+  # postgres runs as uid/gid 999 in the official image; fsGroup fixes PVC
+  # ownership across image swaps. Set to {} to disable.
+  podSecurityContext:
+    fsGroup: 999
+
+redis:
+  enabled: true
+  image: redis:8
+  storageClass: ""
+  storageSize: 2Gi
+  resources: {}
+  podSecurityContext:
+    fsGroup: 999
+
+# ---- Ingress (k3s ships Traefik) ----
+ingress:
+  enabled: true
+  className: traefik
+  annotations: {}
+  tls:
+    enabled: false
+    # secretName is auto-derived per host when cert-manager issues certs.
+    clusterIssuer: ""        # set to enable cert-manager annotations
+  frontend:
+    host: open-wearables.local
+  api:
+    host: api.open-wearables.local

@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ow.configName" . }}
+  labels:
+    {{- include "ow.labels" . | nindent 4 }}
+data:
+  # Injected in-cluster service endpoints (override in .Values.config to change).
+  DB_HOST: {{ include "ow.dbHost" . | quote }}
+  REDIS_HOST: {{ include "ow.redisHost" . | quote }}
+  SVIX_SERVER_URL: {{ include "ow.svixUrl" . | quote }}
+  FRONTEND_URL: {{ include "ow.frontendPublicUrl" . | quote }}
+  API_BASE_URL: {{ include "ow.apiPublicUrl" . | quote }}
+  {{- range $k, $v := .Values.config }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}

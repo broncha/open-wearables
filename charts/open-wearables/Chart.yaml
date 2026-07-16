@@ -1,0 +1,12 @@
+apiVersion: v2
+name: open-wearables
+description: Open Wearables platform (FastAPI backend, Celery, Svix, React frontend) for Kubernetes/k3s
+type: application
+version: 0.1.0
+# Tracks the upstream image tag; override image tags in values.yaml per deploy.
+appVersion: "latest"
+home: https://openwearables.io
+sources:
+  - https://github.com/the-momentum/open-wearables
+maintainers:
+  - name: self-hosted
