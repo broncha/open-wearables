@@ -116,13 +116,16 @@ backend:
 worker:
   replicas: 1
   resources: {}
-  # Celery liveness via broker round-trip (`celery inspect ping`). Disable if it
-  # proves flaky under load.
+  # Celery workers are queue consumers, not HTTP servers. Liveness is a
+  # broker-free *process* check so transient broker slowness can't trigger
+  # restart storms. Default scans /proc (the slim image has no pgrep/ps).
+  # Override `command` (runs under `sh -c`) for a project-specific check.
   livenessProbe:
     enabled: true
-    initialDelaySeconds: 60
-    periodSeconds: 60
-    timeoutSeconds: 15
+    command: "" # default: grep -qa 'celer[y]' /proc/*/cmdline
+    initialDelaySeconds: 30
+    periodSeconds: 30
+    timeoutSeconds: 5
     failureThreshold: 3
 
 beat:

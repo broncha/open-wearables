@@ -36,7 +36,10 @@ spec:
               command:
                 - sh
                 - -c
-                - 'uv run celery -A app.main:celery_app inspect ping -d celery@$(hostname) | grep -q pong'
+                # Process-liveness only: the slim image has no pgrep/ps, so scan
+                # /proc. 'celer[y]' matches the running worker but not the probe's
+                # own shell. Never touches the broker (see values.yaml).
+                - {{ .Values.worker.livenessProbe.command | default "grep -qa 'celer[y]' /proc/*/cmdline" | quote }}
             initialDelaySeconds: {{ .Values.worker.livenessProbe.initialDelaySeconds }}
             periodSeconds: {{ .Values.worker.livenessProbe.periodSeconds }}
             timeoutSeconds: {{ .Values.worker.livenessProbe.timeoutSeconds }}
